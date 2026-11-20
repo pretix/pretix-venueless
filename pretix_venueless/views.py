@@ -144,9 +144,15 @@ class OrderPositionJoin(EventViewMixin, OrderPositionDetailMixin, View):
         for a in self.position.answers.filter(question_id__in=request.event.settings.venueless_questions).select_related('question'):
             profile['fields'][a.question.identifier] = a.answer
 
+        if hasattr(self.position.subevent, 'venueless_config'):
+            iss = self.position.subevent.venueless_config.issuer or request.event.settings.venueless_issuer
+            aud = self.position.subevent.venueless_config.audience or request.event.settings.venueless_audience
+            url = self.position.subevent.venueless_config.url or request.event.settings.venueless_url
+            secret = self.position.subevent.venueless_config.secret or request.event.settings.venueless_secret
+
         payload = {
-            "iss": request.event.settings.venueless_issuer,
-            "aud": request.event.settings.venueless_audience,
+            "iss": iss,
+            "aud": aud,
             "exp": exp,
             "iat": iat,
             "uid": self.position.pseudonymization_id,
@@ -171,7 +177,7 @@ class OrderPositionJoin(EventViewMixin, OrderPositionDetailMixin, View):
             )
         }
         token = jwt.encode(
-            payload, self.request.event.settings.venueless_secret, algorithm="HS256"
+            payload, secret, algorithm="HS256"
         )
 
         cl = CheckinList.objects.get_or_create(
@@ -188,7 +194,7 @@ class OrderPositionJoin(EventViewMixin, OrderPositionDetailMixin, View):
         except:
             pass
 
-        baseurl = self.request.event.settings.venueless_url
+        baseurl = url
         if '{token}' in baseurl:
             # Hidden feature to support other kinds of installations
             return redirect(baseurl.format(token=token))

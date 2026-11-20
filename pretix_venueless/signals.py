@@ -1,3 +1,4 @@
+from django.core.exceptions import ObjectDoesNotExist
 from django.dispatch import receiver
 from django.template.loader import get_template
 from django.urls import resolve, reverse
@@ -7,8 +8,11 @@ from pretix.base.models import Event, Order
 from pretix.base.reldate import RelativeDateWrapper
 from pretix.base.settings import settings_hierarkey
 from pretix.base.signals import event_copy_data, item_copy_data
-from pretix.control.signals import nav_event_settings
+from pretix.control.signals import nav_event_settings, subevent_forms
+from pretix.helpers.models import modelcopy
 from pretix.presale.signals import order_info_top, position_info_top
+from pretix_venueless.forms import VenuelessSubeventConfigForm
+from pretix_venueless.models import VenuelessSubeventConfig
 
 
 @receiver(order_info_top, dispatch_uid="venueless_order_info")
@@ -16,7 +20,10 @@ def w_order_info(sender: Event, request, order: Order, **kwargs):
     if (
             (order.status != Order.STATUS_PAID and not (order.status == Order.STATUS_PENDING and
                                                         (sender.settings.venueless_allow_pending or order.valid_if_pending)))
-            or not order.positions.exists() or not sender.settings.venueless_secret
+            or not order.positions.exists()
+            or not (
+                sender.settings.venueless_secret or VenuelessSubeventConfig.objects.filter(subevent__in=order.positions.values_list("subevent"), secret__isnull=False).exists()
+            )
     ):
         return
 
@@ -56,7 +63,7 @@ def w_pos_info(sender: Event, request, order: Order, position, **kwargs):
             or (
                 not sender.settings.venueless_all_items and position.item_id not in (position.event.settings.venueless_items or [])
             )
-            or not sender.settings.venueless_secret
+            or not (sender.settings.venueless_secret or (position.subevent and getattr(position.subevent, 'venueless_config', VenuelessSubeventConfig()).secret))
     ):
         return
     if sender.settings.venueless_start and sender.settings.venueless_start.datetime(position.subevent or sender) > now():
@@ -111,3 +118,32 @@ settings_hierarkey.add_default('venueless_allow_pending', 'False', bool)
 settings_hierarkey.add_default('venueless_all_items', 'True', bool)
 settings_hierarkey.add_default('venueless_items', '[]', list)
 settings_hierarkey.add_default('venueless_questions', '[]', list)
+
+
+@receiver(
+    subevent_forms, dispatch_uid="pretix-semigator.signals.semigator_subevent_forms"
+)
+def semigator_subevent_forms(sender, request, subevent, **kwargs):
+    try:
+        instance = subevent.venueless_config
+    except VenuelessSubeventConfig.DoesNotExist:
+        instance = VenuelessSubeventConfig(subevent=subevent)
+    except AttributeError:
+        # subevent is None when adding new subevent(s)
+        try:
+            copy_from = request.event.subevents.get(
+                pk=request.GET["copy_from"]
+            ).venueless_config
+        except (ObjectDoesNotExist, KeyError):
+            instance = None
+        else:
+            instance = modelcopy(copy_from)
+            instance.pk = None
+
+    return [
+        VenuelessSubeventConfigForm(
+            data=request.POST or None,
+            instance=instance,
+            prefix="venueless",
+        )
+    ]

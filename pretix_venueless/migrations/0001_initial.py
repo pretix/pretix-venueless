@@ -9,7 +9,7 @@ class Migration(migrations.Migration):
     initial = True
 
     dependencies = [
-        ("pretixbase", "0312_alter_devicelastseen_device"),
+        ("pretixbase", "0307_devicelastseen"),
     ]
 
     operations = [

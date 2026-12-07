@@ -144,6 +144,7 @@ def venueless_subevent_forms(sender, request, subevent, **kwargs):
         VenuelessSubeventConfigForm(
             data=request.POST or None,
             instance=instance,
+            event=sender,
             prefix="venueless",
         )
     ]

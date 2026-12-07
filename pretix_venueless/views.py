@@ -144,11 +144,15 @@ class OrderPositionJoin(EventViewMixin, OrderPositionDetailMixin, View):
         for a in self.position.answers.filter(question_id__in=request.event.settings.venueless_questions).select_related('question'):
             profile['fields'][a.question.identifier] = a.answer
 
+        iss = request.event.settings.venueless_issuer
+        aud = request.event.settings.venueless_audience
+        url = request.event.settings.venueless_url
+        secret = request.event.settings.venueless_secret
         if hasattr(self.position.subevent, 'venueless_config'):
-            iss = self.position.subevent.venueless_config.issuer or request.event.settings.venueless_issuer
-            aud = self.position.subevent.venueless_config.audience or request.event.settings.venueless_audience
-            url = self.position.subevent.venueless_config.url or request.event.settings.venueless_url
-            secret = self.position.subevent.venueless_config.secret or request.event.settings.venueless_secret
+            iss = self.position.subevent.venueless_config.issuer or iss
+            aud = self.position.subevent.venueless_config.audience or aud
+            url = self.position.subevent.venueless_config.url or url
+            secret = self.position.subevent.venueless_config.secret or secret
 
         payload = {
             "iss": iss,

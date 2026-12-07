@@ -121,9 +121,9 @@ settings_hierarkey.add_default('venueless_questions', '[]', list)
 
 
 @receiver(
-    subevent_forms, dispatch_uid="pretix-semigator.signals.semigator_subevent_forms"
+    subevent_forms, dispatch_uid="pretix-venueless.signals.venueless_subevent_forms"
 )
-def semigator_subevent_forms(sender, request, subevent, **kwargs):
+def venueless_subevent_forms(sender, request, subevent, **kwargs):
     try:
         instance = subevent.venueless_config
     except VenuelessSubeventConfig.DoesNotExist:

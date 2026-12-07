@@ -1,3 +1,7 @@
+from django.db.models.expressions import OuterRef
+
+from django.core.exceptions import ObjectDoesNotExist
+from django.db.models import Exists
 from django.dispatch import receiver
 from django.template.loader import get_template
 from django.urls import resolve, reverse
@@ -7,28 +11,39 @@ from pretix.base.models import Event, Order
 from pretix.base.reldate import RelativeDateWrapper
 from pretix.base.settings import settings_hierarkey
 from pretix.base.signals import event_copy_data, item_copy_data
-from pretix.control.signals import nav_event_settings
+from pretix.control.signals import nav_event_settings, subevent_forms
+from pretix.helpers.models import modelcopy
 from pretix.presale.signals import order_info_top, position_info_top
+from pretix_venueless.forms import VenuelessSubeventConfigForm
+from pretix_venueless.models import VenuelessSubeventConfig
 
 
 @receiver(order_info_top, dispatch_uid="venueless_order_info")
 def w_order_info(sender: Event, request, order: Order, **kwargs):
     if (
-            (order.status != Order.STATUS_PAID and not (order.status == Order.STATUS_PENDING and
-                                                        (sender.settings.venueless_allow_pending or order.valid_if_pending)))
-            or not order.positions.exists() or not sender.settings.venueless_secret
+        (order.status != Order.STATUS_PAID and not (order.status == Order.STATUS_PENDING and
+                                                    (sender.settings.venueless_allow_pending or order.valid_if_pending)))
+        or not order.positions.exists()
     ):
         return
 
-    positions = [
-        p for p in order.positions.filter(
-            item__admission=True, addon_to__isnull=True
+    has_secret = bool(request.event.settings.venueless_secret)
+    op_qs = order.positions.filter(
+        item__admission=True, addon_to__isnull=True
+    )
+    if not has_secret:
+        op_qs = op_qs.filter(
+            Exists(
+                VenuelessSubeventConfig.objects.filter(
+                    subevent=OuterRef('subevent'),
+                    secret__isnull=False,
+                )
+            )
         )
-    ]
     positions = [
-        p for p in positions
+        p for p in op_qs
         if (
-                not sender.settings.venueless_start or sender.settings.venueless_start.datetime(p.subevent or sender) <= now()
+            not sender.settings.venueless_start or sender.settings.venueless_start.datetime(p.subevent or sender) <= now()
         ) and (
             sender.settings.venueless_all_items or p.item_id in (p.event.settings.venueless_items or[])
         )
@@ -56,7 +71,7 @@ def w_pos_info(sender: Event, request, order: Order, position, **kwargs):
             or (
                 not sender.settings.venueless_all_items and position.item_id not in (position.event.settings.venueless_items or [])
             )
-            or not sender.settings.venueless_secret
+            or not (sender.settings.venueless_secret or (position.subevent and getattr(position.subevent, 'venueless_config', VenuelessSubeventConfig()).secret))
     ):
         return
     if sender.settings.venueless_start and sender.settings.venueless_start.datetime(position.subevent or sender) > now():
@@ -111,3 +126,33 @@ settings_hierarkey.add_default('venueless_allow_pending', 'False', bool)
 settings_hierarkey.add_default('venueless_all_items', 'True', bool)
 settings_hierarkey.add_default('venueless_items', '[]', list)
 settings_hierarkey.add_default('venueless_questions', '[]', list)
+
+
+@receiver(
+    subevent_forms, dispatch_uid="pretix-venueless.signals.venueless_subevent_forms"
+)
+def venueless_subevent_forms(sender, request, subevent, **kwargs):
+    try:
+        instance = subevent.venueless_config
+    except VenuelessSubeventConfig.DoesNotExist:
+        instance = VenuelessSubeventConfig(subevent=subevent)
+    except AttributeError:
+        # subevent is None when adding new subevent(s)
+        try:
+            copy_from = request.event.subevents.get(
+                pk=request.GET["copy_from"]
+            ).venueless_config
+        except (ObjectDoesNotExist, KeyError):
+            instance = None
+        else:
+            instance = modelcopy(copy_from)
+            instance.pk = None
+
+    return [
+        VenuelessSubeventConfigForm(
+            data=request.POST or None,
+            instance=instance,
+            event=sender,
+            prefix="venueless",
+        )
+    ]

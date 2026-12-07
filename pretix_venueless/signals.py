@@ -1,4 +1,7 @@
+from django.db.models.expressions import OuterRef
+
 from django.core.exceptions import ObjectDoesNotExist
+from django.db.models import Exists
 from django.dispatch import receiver
 from django.template.loader import get_template
 from django.urls import resolve, reverse
@@ -18,24 +21,29 @@ from pretix_venueless.models import VenuelessSubeventConfig
 @receiver(order_info_top, dispatch_uid="venueless_order_info")
 def w_order_info(sender: Event, request, order: Order, **kwargs):
     if (
-            (order.status != Order.STATUS_PAID and not (order.status == Order.STATUS_PENDING and
-                                                        (sender.settings.venueless_allow_pending or order.valid_if_pending)))
-            or not order.positions.exists()
-            or not (
-                sender.settings.venueless_secret or VenuelessSubeventConfig.objects.filter(subevent__in=order.positions.values_list("subevent"), secret__isnull=False).exists()
-            )
+        (order.status != Order.STATUS_PAID and not (order.status == Order.STATUS_PENDING and
+                                                    (sender.settings.venueless_allow_pending or order.valid_if_pending)))
+        or not order.positions.exists()
     ):
         return
 
-    positions = [
-        p for p in order.positions.filter(
-            item__admission=True, addon_to__isnull=True
+    has_secret = bool(request.event.settings.venueless_secret)
+    op_qs = order.positions.filter(
+        item__admission=True, addon_to__isnull=True
+    )
+    if not has_secret:
+        op_qs = op_qs.filter(
+            Exists(
+                VenuelessSubeventConfig.objects.filter(
+                    subevent=OuterRef('subevent'),
+                    secret__isnull=False,
+                )
+            )
         )
-    ]
     positions = [
-        p for p in positions
+        p for p in op_qs
         if (
-                not sender.settings.venueless_start or sender.settings.venueless_start.datetime(p.subevent or sender) <= now()
+            not sender.settings.venueless_start or sender.settings.venueless_start.datetime(p.subevent or sender) <= now()
         ) and (
             sender.settings.venueless_all_items or p.item_id in (p.event.settings.venueless_items or[])
         )

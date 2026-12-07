@@ -20,10 +20,10 @@ class VenuelessSubeventConfigForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         event = kwargs.pop("event")
         super().__init__(*args, **kwargs)
-        self.fields["url"].widget.attrs["placeholder"] = event.settings.venueless_url
+        self.fields["url"].widget.attrs["placeholder"] = event.settings.venueless_url or ""
         self.fields["secret"].widget.attrs["placeholder"] = "****" if event.settings.venueless_secret else ""
-        self.fields["issuer"].widget.attrs["placeholder"] = event.settings.venueless_issuer
-        self.fields["audience"].widget.attrs["placeholder"] = event.settings.venueless_audience
+        self.fields["issuer"].widget.attrs["placeholder"] = event.settings.venueless_issuer or ""
+        self.fields["audience"].widget.attrs["placeholder"] = event.settings.venueless_audience or ""
 
     def save(self, commit=True):
         self.instance.subevent = self.subevent
